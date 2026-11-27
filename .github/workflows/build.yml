@@ -28,8 +28,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
-          ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
+          # Keep only the characters a generated password can contain (drops spaces and invisible RTL marks)
+          PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | LC_ALL=C tr -cd 'A-Za-z0-9_-')"
+          ALIAS="$(printf '%s' "$KEY_ALIAS" | LC_ALL=C tr -cd 'a-z')"
+          echo "Password length after cleaning: ${#PASS} (expected 32)"
+          echo "PASS_CLEAN=$PASS" >> "$GITHUB_ENV"
+          echo "ALIAS_CLEAN=$ALIAS" >> "$GITHUB_ENV"
           if [ -z "$PASS" ]; then
             echo "::warning::No KEYSTORE_PASSWORD secret - APK is signed with a temporary debug key"
             exit 0

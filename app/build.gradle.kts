@@ -21,9 +21,9 @@ android {
         create("release") {
             if (releaseKeystore != null) {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")?.trim()
-                keyAlias = System.getenv("KEY_ALIAS")?.trim()
-                keyPassword = System.getenv("KEY_PASSWORD")?.trim()
+                storePassword = System.getenv("PASS_CLEAN")
+                keyAlias = System.getenv("ALIAS_CLEAN")
+                keyPassword = System.getenv("PASS_CLEAN")
             }
         }
     }
