@@ -11,13 +11,19 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewClientCompat
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
@@ -26,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pausedAt = 0L
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
@@ -53,6 +60,10 @@ class MainActivity : ComponentActivity() {
             allowContentAccess = false
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
+        }
+        // The page draws its own dark theme; stop Android from auto-darkening it.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(web.settings, false)
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web.addJavascriptInterface(Bridge(this), "SilaNative")
@@ -103,6 +114,56 @@ class MainActivity : ComponentActivity() {
         }
 
         if (savedInstanceState == null) web.loadUrl(START_URL) else web.restoreState(savedInstanceState)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pausedAt = System.currentTimeMillis()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Ask the page to lock again after a minute in the background.
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60_000) {
+            web.evaluateJavascript("window.silaLock&&window.silaLock()", null)
+        }
+    }
+
+    fun setDarkBars(dark: Boolean) {
+        runOnUiThread {
+            val bar = if (dark) 0xFF170B10.toInt() else ContextCompat.getColor(this, R.color.vanilla)
+            window.navigationBarColor = bar
+            window.statusBarColor = ContextCompat.getColor(this, R.color.burgundy)
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
+            web.setBackgroundColor(if (dark) 0xFF170B10.toInt() else ContextCompat.getColor(this, R.color.vanilla))
+        }
+    }
+
+    private val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK
+
+    fun canBiometric(): Boolean =
+        BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+
+    fun showBiometric() {
+        runOnUiThread {
+            if (!canBiometric()) { sendBio(false); return@runOnUiThread }
+            val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = sendBio(true)
+                    override fun onAuthenticationError(code: Int, msg: CharSequence) = sendBio(false)
+                })
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("سيلا كيك")
+                .setSubtitle("افتح التطبيق بالبصمة")
+                .setNegativeButtonText("استخدم الرمز")
+                .setAllowedAuthenticators(authenticators)
+                .build()
+            prompt.authenticate(info)
+        }
+    }
+
+    private fun sendBio(ok: Boolean) {
+        web.post { web.evaluateJavascript("window.silaBio&&window.silaBio($ok)", null) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

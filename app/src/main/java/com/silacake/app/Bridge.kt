@@ -83,6 +83,15 @@ class Bridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun setTheme(dark: Boolean) = activity.setDarkBars(dark)
+
+    @JavascriptInterface
+    fun canBiometric(): Boolean = try { activity.canBiometric() } catch (e: Exception) { false }
+
+    @JavascriptInterface
+    fun biometric() = activity.showBiometric()
+
+    @JavascriptInterface
     fun testNotification() {
         Reminders.scheduleOne(
             activity, 999999, System.currentTimeMillis() + 10_000,
