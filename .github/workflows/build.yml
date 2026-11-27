@@ -25,29 +25,26 @@ jobs:
 
       - name: Prepare signing key
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            # Remove spaces, line breaks and invisible characters added when copying on a phone
-            printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' > "$RUNNER_TEMP/key.b64"
-            echo "Key text length after cleaning: $(wc -c < "$RUNNER_TEMP/key.b64")"
-            if ! base64 -d "$RUNNER_TEMP/key.b64" > "$RUNNER_TEMP/release.jks" 2>/dev/null; then
-              echo "::error::KEYSTORE_BASE64 is not complete. Copy the whole long line again into the secret."
-              exit 1
-            fi
-            PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
-            ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
-            if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$PASS" -alias "$ALIAS" > /dev/null; then
-              echo "::error::The key file, KEYSTORE_PASSWORD or KEY_ALIAS does not match. Check the three secrets."
-              exit 1
-            fi
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "Release key found and verified"
-          else
-            echo "::warning::No release key secret - APK is signed with a temporary debug key"
+          PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+          ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '[:space:]')"
+          if [ -z "$PASS" ]; then
+            echo "::warning::No KEYSTORE_PASSWORD secret - APK is signed with a temporary debug key"
+            exit 0
           fi
+          # The release key is kept in the repo encrypted (AES-256); only the password is a secret.
+          if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in signing/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:PASS 2>/dev/null; then
+            echo "::error::KEYSTORE_PASSWORD is wrong. Copy it again from the secrets file."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$PASS" -alias "$ALIAS" > /dev/null; then
+            echo "::error::KEY_ALIAS is wrong. It must be: silacake"
+            exit 1
+          fi
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "Release key found and verified"
 
       - name: Build release APK
         env:

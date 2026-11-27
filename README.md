@@ -20,7 +20,7 @@
 
 ## البناء
 يُبنى تلقائياً عبر GitHub Actions عند كل رفع إلى `main`، ويُنشر ملف APK في صفحة Releases.
-مفاتيح التوقيع تُحفظ في Secrets المستودع: `KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`.
+مفتاح التوقيع محفوظ في المستودع مشفّرًا (AES-256) في `signing/release.jks.enc`، وكلمة مروره وحدها في Secrets: `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`.
 
 الحد الأدنى: Android 7.0 (API 24).
 
