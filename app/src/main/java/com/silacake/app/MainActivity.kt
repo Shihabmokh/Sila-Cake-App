@@ -6,6 +6,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -33,6 +38,8 @@ class MainActivity : FragmentActivity() {
     private lateinit var web: WebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pausedAt = 0L
+    private lateinit var loader: WebViewAssetLoader
+    private var printView: WebView? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
@@ -45,7 +52,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val loader = WebViewAssetLoader.Builder()
+        loader = WebViewAssetLoader.Builder()
             .setDomain(HOST)
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -164,6 +171,44 @@ class MainActivity : FragmentActivity() {
 
     private fun sendBio(ok: Boolean) {
         web.post { web.evaluateJavascript("window.silaBio&&window.silaBio($ok)", null) }
+    }
+
+    /** Lays out [html] in an offscreen WebView and hands it to the system print dialog (printer or "Save as PDF"). */
+    fun printHtml(html: String, title: String) {
+        runOnUiThread {
+            val pv = WebView(this)
+            printView = pv // keep a reference until printing is done
+            pv.settings.javaScriptEnabled = false
+            pv.settings.allowFileAccess = false
+            pv.settings.allowContentAccess = false
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(pv.settings, false)
+            }
+            pv.webViewClient = object : WebViewClientCompat() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                    loader.shouldInterceptRequest(request.url)
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (view !== printView) return
+                    // Give the bundled fonts a moment to apply before snapshotting the pages.
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        if (view !== printView) return@postDelayed
+                        try {
+                            val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
+                            val attrs = PrintAttributes.Builder()
+                                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                                .build()
+                            pm.print(title, view.createPrintDocumentAdapter(title), attrs)
+                        } catch (_: Exception) {
+                        }
+                    }, 600)
+                }
+            }
+            pv.loadDataWithBaseURL("https://$HOST/assets/www/", html, "text/html", "UTF-8", null)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

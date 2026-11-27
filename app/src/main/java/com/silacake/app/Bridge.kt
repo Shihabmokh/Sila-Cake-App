@@ -92,6 +92,13 @@ class Bridge(private val activity: MainActivity) {
     fun biometric() = activity.showBiometric()
 
     @JavascriptInterface
+    fun printHtml(html: String, title: String) {
+        if (html.length > 8_000_000) return
+        val safe = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(80).ifBlank { "Sila-Cake" }
+        activity.printHtml(html, safe)
+    }
+
+    @JavascriptInterface
     fun testNotification() {
         Reminders.scheduleOne(
             activity, 999999, System.currentTimeMillis() + 10_000,
