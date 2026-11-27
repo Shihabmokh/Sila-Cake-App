@@ -31,6 +31,7 @@ jobs:
           # Keep only the characters a generated password can contain (drops spaces and invisible RTL marks)
           PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | LC_ALL=C tr -cd 'A-Za-z0-9_-')"
           ALIAS="$(printf '%s' "$KEY_ALIAS" | LC_ALL=C tr -cd 'a-z')"
+          export PASS
           echo "Password length after cleaning: ${#PASS} (expected 32)"
           echo "PASS_CLEAN=$PASS" >> "$GITHUB_ENV"
           echo "ALIAS_CLEAN=$ALIAS" >> "$GITHUB_ENV"
