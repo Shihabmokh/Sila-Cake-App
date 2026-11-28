@@ -204,7 +204,7 @@ class MainActivity : FragmentActivity() {
                             pm.print(title, view.createPrintDocumentAdapter(title), attrs)
                         } catch (_: Exception) {
                         }
-                    }, 600)
+                    }, 350)
                 }
             }
             pv.loadDataWithBaseURL("https://$HOST/assets/www/", html, "text/html", "UTF-8", null)

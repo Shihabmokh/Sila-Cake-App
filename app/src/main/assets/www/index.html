@@ -87,6 +87,7 @@ textarea.f{min-height:70px}
 #lock input{width:220px;text-align:center;font-size:30px;letter-spacing:12px;min-height:58px;border-radius:16px;border:0;background:#F0E2CC;color:#3a0f1f}
 #lock .btn{background:#F0E2CC;color:#6D1A36;min-width:220px}
 .day{margin:14px 0 6px;font-weight:800;display:flex;justify-content:space-between;align-items:center}
+#busy{position:fixed;inset:0;background:rgba(30,8,16,.28);display:grid;place-items:center;z-index:9999}#busy div{background:var(--card);color:var(--ink);padding:18px 26px;border-radius:16px;font-weight:700;display:flex;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}#busy i{width:22px;height:22px;border:3px solid var(--line);border-top-color:#6D1A36;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
 </style>
 </head>
@@ -305,11 +306,17 @@ async function syncStock(prev,next){
   const d={};for(const [k,v] of Object.entries(next))d[k]=(d[k]||0)+v;for(const [k,v] of Object.entries(prev||{}))d[k]=(d[k]||0)-v;
   for(const [k,v] of Object.entries(d)){if(Math.abs(v)<1e-9)continue;const m=mat(k);if(!m)continue;try{await db.collection('materials').doc(k).update({qty:Math.round((num(m.qty)-v)*1000)/1000})}catch(e){toast('تعذّر تحديث المخزون')}}
 }
+/* busy overlay: show feedback right away, let the screen paint, then do the heavy work */
+let busyN=0;
+async function busy(fn,msg='جاري التجهيز…'){if(busyN++===0){const d=document.createElement('div');d.id='busy';d.innerHTML=`<div><i></i>${msg}</div>`;document.body.append(d)}
+  await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));try{return await fn()}finally{if(--busyN===0)document.getElementById('busy')?.remove()}}
+let markImg=null;const getMark=()=>markImg||(markImg=(async()=>{const i=new Image();i.src=MARK;await i.decode().catch(()=>{});return i})());
+let fontsReady=null;const loadFonts=()=>fontsReady||(fontsReady=Promise.all(['800 60px Cairo','700 30px Cairo','400 26px Cairo'].map(f=>document.fonts.load(f))).catch(()=>{}));
 /* invoice image + pdf */
 const MARK='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="268 312 264 196"><defs><clipPath id="k"><polygon points="290,392 510,350 510,478 290,478"/></clipPath></defs><g clip-path="url(#k)"><rect x="280" y="340" width="240" height="150" fill="#F0E2CC"/><rect x="280" y="446" width="240" height="34" fill="#6D1A36"/><rect x="280" y="420" width="240" height="9" fill="#6D1A36"/></g><path d="M290 392 L510 350 L510 378 Q496 374 489 392 Q481 412 468 392 Q457 375 442 392 Q429 410 416 390 Q404 374 388 394 Q374 412 360 392 Q346 376 330 396 Q316 412 290 402 Z" fill="#F0E2CC" stroke="#6D1A36" stroke-width="6"/><polygon points="290,392 510,350 510,478 290,478" fill="none" stroke="#F0E2CC" stroke-width="7"/><path d="M432 350 Q440 322 466 312" fill="none" stroke="#F0E2CC" stroke-width="5" stroke-linecap="round"/><circle cx="432" cy="362" r="22" fill="#6D1A36" stroke="#F0E2CC" stroke-width="6"/><rect x="268" y="478" width="264" height="22" rx="11" fill="#F0E2CC"/><rect x="352" y="500" width="96" height="8" rx="4" fill="#F0E2CC"/></svg>');
 async function invoiceCanvas(o){
-  await document.fonts.load('700 30px Cairo');await document.fonts.load('400 24px Cairo');
-  const img=new Image();img.src=MARK;await img.decode().catch(()=>{});
+  await loadFonts();
+  const img=await getMark();
   const c=cust(o.customerId),items=o.items||[],W=1240,rowH=64,H=900+items.length*rowH+(num(o.discount)?50:0)+(fee(o)?50:0)+(o.notes?60:0);
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.direction='rtl';
   const B='#6D1A36',G='#F0E2CC',INK='#3a0f1f',MU='#7d5a64';
@@ -345,7 +352,8 @@ function jpegPdf(jpg,w,h){
   const out=new Uint8Array(len);let p=0;parts.forEach(b=>{out.set(b,p);p+=b.length});return out;
 }
 const dlErr=e=>'تعذّر حفظ الملف';
-async function saveInvoice(o,kind){
+function saveInvoice(o,kind){return busy(()=>saveInvoice_(o,kind))}
+async function saveInvoice_(o,kind){
   if(!dl){toast('حفظ الملفات غير متاح هنا');return}
   try{const cv=await invoiceCanvas(o);const n=`فاتورة-سيلا-كيك-${orderNo(o)}`;
     if(kind==='png'){const b=await new Promise(r=>cv.toBlob(r,'image/png'));await dl.save({filename:n+'.png',data:b})}
@@ -355,7 +363,8 @@ async function saveInvoice(o,kind){
 /* excel export */
 let xlsxP=null;
 const loadXLSX=()=>xlsxP||(xlsxP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='xlsx.full.min.js';sc.onload=()=>ok(window.XLSX);sc.onerror=()=>{xlsxP=null;no()};document.head.append(sc)}));
-async function exportXLSX(){
+function exportXLSX(){return busy(()=>exportXLSX_())}
+async function exportXLSX_(){
   if(!dl){toast('حفظ الملفات غير متاح هنا');return}
   let X;try{X=await loadXLSX()}catch{toast('تعذّر تحميل أداة Excel، تحقق من الإنترنت');return}
   const os=[...S.orders].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
@@ -545,7 +554,7 @@ function printReport(){
   const {from,to,det}=S.rp;const ff=(document.querySelector('style').textContent.match(/@font-face\{[^}]*\}/g)||[]).join('');
   const html=`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير سيلا كيك</title><style>${ff}@page{size:A4;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}${REP_CSS}</style></head><body class="rep">${reportBody(from,to,det)}</body></html>`;
   const title=`تقرير-سيلا-كيك-${from}-${to}`;
-  if(N.ok&&typeof N.raw.printHtml==='function'){try{N.raw.printHtml(html,title)}catch{toast('تعذّرت الطباعة')}return}
+  if(N.ok&&typeof N.raw.printHtml==='function'){busy(async()=>{try{N.raw.printHtml(html,title)}catch{toast('تعذّرت الطباعة')}await new Promise(r=>setTimeout(r,900))},'جاري تجهيز الطباعة…');return}
   document.getElementById('prf')?.remove();const fr=document.createElement('iframe');fr.id='prf';fr.style.cssText='position:fixed;width:0;height:0;border:0;left:-9999px';fr.srcdoc=html;
   fr.onload=()=>setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch{toast('تعذّرت الطباعة')}},300);document.body.append(fr);
 }
@@ -693,8 +702,8 @@ function loyBar(cid){const L=LOY();if(!L.on||!cid)return '';const l=loyalty(cid)
 
 /* loyalty card image (1080x1350, fits Instagram and WhatsApp) */
 async function loyCard(c){
-  await document.fonts.load('800 60px Cairo');await document.fonts.load('700 30px Cairo');await document.fonts.load('400 26px Cairo');
-  const img=new Image();img.src=MARK;await img.decode().catch(()=>{});
+  await loadFonts();
+  const img=await getMark();
   const l=loyalty(c.id),W=1080,H=1350,B='#6D1A36',G='#F0E2CC',INK='#3a0f1f',MU='#7d5a64';
   const done=l.avail>0&&l.pcs%l.every===0?l.every:l.pcs%l.every;
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.direction='rtl';
@@ -718,7 +727,8 @@ async function loyCard(c){
   T(`كل ${fmt(l.every)} قطع = قطعة مجانية من أي صنف · الصحن = 12 ختم`,W/2,1195,'700 30px Cairo',INK);
   x.fillStyle=B;x.fillRect(0,H-100,W,100);T('بالعافية على قلبك',W-60,H-38,'700 34px Cairo',G,'right');x.direction='ltr';T('@sila.cake1',60,H-38,'700 34px Cairo',G,'left');x.direction='rtl';
   return {cv,l}}
-async function shareLoy(c,app){
+function shareLoy(c,app){return busy(()=>shareLoy_(c,app))}
+async function shareLoy_(c,app){
   try{const {cv,l}=await loyCard(c);const b=await new Promise(r=>cv.toBlob(r,'image/png'));const u8=new Uint8Array(await b.arrayBuffer());
     const msg=l.avail>0?`مبروك ${c.name}! عندك ${l.avail>1?l.avail+' قطع مجانية':'قطعة مجانية'} في سيلا كيك، اختر أي صنف تحبه في طلبك الجاي 🎂`:`أهلًا ${c.name} 🌸 هذه بطاقة ولائك في سيلا كيك: باقي لك ${l.toNext} على قطعتك المجانية.`;
     const name=`بطاقة-ولاء-${(c.name||'').replace(/\s+/g,'-')}.png`;
@@ -757,7 +767,8 @@ ${N.ok&&N.raw.canBiometric&&N.raw.canBiometric()?`<label style="display:flex;gap
 <div class="card" style="margin-top:12px"><h3 style="margin-top:0">التذكير بمواعيد التسليم</h3><p class="note" style="margin-top:0">يصلك إشعار على الجوال قبل موعد تسليم كل طلب بساعتين، وكل صباح الساعة 7:30 ملخص بطلبات اليوم. يجب السماح للتطبيق بالإشعارات من إعدادات الجوال.</p><button class="btn ghost wide" id="ntest">تجربة الإشعار (بعد 10 ثوانٍ)</button></div></div>`;
 }
 const COLS=['products','customers','orders','expenses','materials','capital','waste','pointpay','moves'];
-async function backup(){
+function backup(){return busy(()=>backup_())}
+async function backup_(){
   if(!dl){toast('حفظ الملفات غير متاح هنا');return}
   const data={};COLS.forEach(c=>data[c]=S[c].map(({id,...d})=>({id,...d})));data.settings=S.settings?[{id:'main',...S.settings}]:[];
   const json=JSON.stringify({app:'sila-cake',version:1,exportedAt:new Date().toISOString(),data},null,1);
