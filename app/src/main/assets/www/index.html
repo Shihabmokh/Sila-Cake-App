@@ -210,7 +210,7 @@ function orderCard(o){
   const c=cust(o.customerId), r=rem(o);
   const its=(o.items||[]).map(i=>`${esc(i.name)} ×${fmt(i.qty)}${i.unit==='plate'?' صحن':''}${i.free?' (مجانية)':''}`).join('، ');
   const late=o.due&&o.status!=='done'&&live(o)&&o.due.slice(0,10)<today();
-  return `<button class="item" data-order="${esc(o.id)}"><div class="row between wrap"><span class="t">#${orderNo(o)} · ${esc(c?.name||o.customerName||'بدون اسم')}</span><span>${isPromo(o)?'<span class="pill" style="background:#ece3f7;color:#4b2a7a">دعاية</span> ':''}<span class="pill p-${esc(o.status||'new')}">${esc(ST[o.status]||'جديد')}</span></span></div>
+  return `<button class="item" data-order="${esc(o.id)}"><div class="row between wrap"><span class="t">#${orderNo(o)} · ${esc(c?.name||o.customerName||'بدون اسم')}${(()=>{const k=custSeq(o);return k===1?' <span class="pill" style="background:#e3f0fb;color:#1d5a8a">أول طلب</span>':k>1?` <span class="pill">طلبه ${k}</span>`:''})()}</span><span>${isPromo(o)?'<span class="pill" style="background:#ece3f7;color:#4b2a7a">دعاية</span> ':''}<span class="pill p-${esc(o.status||'new')}">${esc(ST[o.status]||'جديد')}</span></span></div>
 <div class="s">${its||'—'}</div>
 <div class="row between wrap" style="margin-top:4px"><span class="s ${late?'due':''}">${o.due?'التسليم: '+esc(fmtDue(o.due)):esc(o.date||'')}${dmode(o)!=='pickup'?' · '+esc(dmode(o)==='point'?(o.pointName||'نقطة'):'توصيل'):''}</span><span>${isPromo(o)?`<span class="note">قيمتها ${fmt(itemsVal(o))}</span>`:money(total(o))}${r?` <span class="pill" style="background:#fde3e1;color:#b3261e">متبقي ${fmt(r)}</span>`:''}</span></div></button>`;
 }
@@ -234,6 +234,9 @@ function weekView(){
   for(let k=0;k<7;k++){const d=new Date();d.setDate(d.getDate()+k);const ds=dstr(d);const os=act.filter(o=>o.due.slice(0,10)===ds).sort((a,b)=>a.due.localeCompare(b.due));
     h+=`<div class="day"><span>${k===0?'اليوم':k===1?'غدًا':DAYS[d.getDay()]} <span class="note">${esc(ds.slice(5))}</span></span>${os.length?`<span class="pill">${os.length}</span>`:''}</div>${os.length?`<div class="list">${os.map(orderCard).join('')}</div>`:'<div class="note" style="padding:2px 4px 6px">لا توجد طلبات</div>'}`}
   return h+'<p class="note">يعرض الطلبات حسب موعد التسليم للأيام السبعة القادمة.</p>'}
+const cOrders=cid=>S.orders.filter(o=>o.customerId===cid&&live(o)&&!isPromo(o)).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||0)-(b.createdAt||0));
+const custSeq=o=>{if(!o.customerId||isPromo(o))return 0;const L=cOrders(o.customerId);const i=L.findIndex(x=>x.id===o.id);return i<0?L.length+1:i+1};
+const daysAgo=d=>{if(!d)return '';const n=Math.round((new Date(today())-new Date(d.slice(0,10)))/864e5);return n<=0?'اليوم':n===1?'أمس':n===2?'قبل يومين':n<=10?`قبل ${n} أيام`:`قبل ${n} يوم`};
 function custStats(c){const os=S.orders.filter(o=>o.customerId===c.id&&live(o)&&!isPromo(o));return {n:os.length,t:os.reduce((a,o)=>a+goods(o),0),r:os.reduce((a,o)=>a+rem(o),0),last:os.map(o=>o.date).sort().pop()}}
 function customers(){
   const q=S.cq.trim();let L=S.customers.filter(c=>!q||(c.name||'').includes(q)||(c.phone||'').includes(q));
@@ -824,9 +827,10 @@ function orderForm(o,promo){
   open(`<h2>${isNew?'طلب جديد':'طلب #'+orderNo(S.orders.find(x=>x.id===o.id))}</h2><form id="of">
 <div class="seg" id="o-k"><button type="button" data-k="sale" aria-pressed="${kind==='sale'}">بيع</button><button type="button" data-k="promo" aria-pressed="${kind==='promo'}">دعاية وتصوير (مجاني)</button></div>
 <div id="promo-box"><label for="o-pto">الجهة</label><select class="f" id="o-pto">${opts(PROMO_TO.map(x=>[x,x]),o.promoTo||PROMO_TO[0])}</select><p class="note" style="margin:4px 0 0">اختر المصوّر أو المشهور من العملاء (أو أضفه كعميل جديد). القطع مجانية: لا تدخل في المبيعات، وتُحسب تكلفتها في «الدعاية والإعلان».</p></div>
-<label for="o-c">العميل</label><select class="f" id="o-c"><option value="">— اختر عميلًا —</option>${opts(cs.map(c=>[c.id,c.name+(c.phone?' · '+c.phone:'')]),o.customerId)}<option value="__new">＋ عميل جديد</option></select>
+<label for="o-c">العميل</label><input class="search" id="o-cq" placeholder="ابحث بالاسم أو الجوال…" style="margin-bottom:6px"><select class="f" id="o-c"><option value="">— اختر عميلًا —</option>${opts(cs.map(c=>[c.id,c.name+(c.phone?' · '+c.phone:'')]),o.customerId)}<option value="__new">＋ عميل جديد</option></select>
+<div id="o-cinfo" class="note" style="margin:6px 0 0"></div>
 <div id="loy"></div>
-<div id="newc" hidden><div class="two"><div><label for="nc-n">اسم العميل</label><input class="f" id="nc-n"></div><div><label for="nc-p">الجوال</label><input class="f" id="nc-p" inputmode="tel" placeholder="7XXXXXXXX"></div></div></div>
+<div id="newc" hidden><div class="two"><div><label for="nc-n">اسم العميل</label><input class="f" id="nc-n"></div><div><label for="nc-p">الجوال</label><input class="f" id="nc-p" inputmode="tel" placeholder="7XXXXXXXX"></div></div><div id="nc-dup"></div></div>
 <div class="two"><div><label for="o-d">تاريخ الطلب</label><input class="f" type="date" id="o-d" value="${esc(o.date)}"></div><div><label for="o-due">موعد التسليم</label><input class="f" type="datetime-local" id="o-due" value="${esc(o.due)}"></div></div>
 <h3>المنتجات</h3><div id="lines">${o.items.map(lineHTML).join('')}</div>
 <button type="button" class="btn ghost wide" id="addl">＋ إضافة منتج آخر</button>
@@ -865,7 +869,17 @@ ${isNew?'':`<div class="actions"><button class="btn ghost" type="button" id="wa"
   $('#o-pay').onclick=e=>{const b=e.target.closest('[data-pay]');if(!b)return;pay=b.dataset.pay;$('#o-pay').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))};
   $('#fullpay').onclick=()=>{$('#o-paid').value=Math.max(total(collect()),0);recalc()};
   const loyUI=()=>{const cid=$('#o-c').value;const box=$('#loy');if(!LOY().on||!cid||cid==='__new'||kind==='promo'){box.innerHTML='';return}const l=loyalty(cid,o.id);const usedHere=readLines().filter(i=>i.free).reduce((a,i)=>a+i.qty,0);const left=l.avail-usedHere;box.innerHTML=loyBar(cid)+(left>0?`<button type="button" class="btn wide" id="addfree" style="margin-top:8px;background:#1f7a4d;color:#fff">＋ إضافة قطعة مجانية (متبقي ${left})</button>`:'');const b=$('#addfree');if(b)b.onclick=()=>{const p=activeProds()[0];lines.insertAdjacentHTML('beforeend',lineHTML({productId:p?.id,unit:'piece',qty:1,price:0,free:true}));recalc();loyUI()}};
-  $('#o-c').onchange=()=>{$('#newc').hidden=$('#o-c').value!=='__new';if(isNew||isWh(cust($('#o-c').value)))reprice();loyUI()};
+  const cinfo=()=>{const cid=$('#o-c').value,box=$('#o-cinfo');const c=cust(cid);if(!c){box.innerHTML='';return}
+    const L=cOrders(cid).filter(x=>x.id!==o.id),k=isNew?L.length+1:custSeq({...o,customerId:cid}),last=L.filter(x=>(x.date||'')<=($('#o-d').value||today())).pop(),st=custStats(c);
+    box.innerHTML=!L.length?'<b style="color:#1d5a8a">أول طلب لهذا العميل</b>':`<b>عميل دائم · هذا طلبه رقم ${k}</b>${last?` · آخر طلب ${esc(last.date)} (${daysAgo(last.date)})`:''} · اشترى بـ ${fmt(st.t)}${st.r?` · <b style="color:var(--bad)">عليه ${fmt(st.r)}</b>`:''}`};
+  $('#o-c').onchange=()=>{$('#newc').hidden=$('#o-c').value!=='__new';if(isNew||isWh(cust($('#o-c').value)))reprice();loyUI();cinfo()};
+  $('#o-cq').oninput=()=>{const q=$('#o-cq').value.trim(),qd=q.replace(/\D/g,'');let hit=[];[...$('#o-c').options].forEach(op=>{if(!op.value||op.value==='__new'){op.hidden=false;return}const c=cust(op.value);const m=!q||(c?.name||'').includes(q)||(qd.length>=3&&String(c?.phone||'').replace(/\D/g,'').includes(qd));op.hidden=!m;if(m&&q)hit.push(op.value)});
+    if(hit.length===1&&$('#o-c').value!==hit[0]){$('#o-c').value=hit[0];$('#o-c').dispatchEvent(new Event('change'))}
+    else if(q&&!hit.length&&isNew){$('#o-c').value='__new';$('#o-c').dispatchEvent(new Event('change'));if(qd.length>=7)$('#nc-p').value=q;else $('#nc-n').value=q;dupUI()}};
+  const dupUI=()=>{const n=$('#nc-n').value.trim(),ph=waPhone($('#nc-p').value);const d=S.customers.filter(c=>(n&&c.name===n)||(ph.length>=9&&waPhone(c.phone)===ph));
+    $('#nc-dup').innerHTML=d.length?`<div class="card" style="margin-top:8px;border-color:var(--warn)"><b>موجود من قبل:</b> ${d.map(c=>`<button type="button" class="chip" data-pick="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''} (${custStats(c).n} طلب)</button>`).join(' ')}<div class="note">اضغط عليه لاختياره بدل ما تضيفه مرة ثانية.</div></div>`:''};
+  $('#nc-n').oninput=dupUI;$('#nc-p').oninput=dupUI;
+  $('#nc-dup').onclick=e=>{const b=e.target.closest('[data-pick]');if(!b)return;$('#o-c').value=b.dataset.pick;$('#o-cq').value='';[...$('#o-c').options].forEach(op=>op.hidden=false);$('#o-c').dispatchEvent(new Event('change'))};
   lines.addEventListener('click',e=>{if(e.target.closest('.l-x'))setTimeout(loyUI)});
   $('#cancelf').onclick=close;
   if(!isNew){
@@ -885,7 +899,7 @@ ${isNew?'':`<div class="actions"><button class="btn ghost" type="button" id="wa"
     const {id,...data}=x;if(isNew){data.createdAt=Date.now();data.no=nextNo()}
     const prevOut=o.stockOut||{},nextOut=need(data);data.stockOut=nextOut;
     if(await save('orders',isNew?null:o.id,data)){await syncStock(prevOut,nextOut);close();toast(Object.keys(nextOut).length&&!Object.keys(prevOut).length?'تم حفظ الطلب وخصم المكونات من المخزون':'تم حفظ الطلب')}};
-  kindUI();dmUI();recalc();loyUI();
+  kindUI();dmUI();recalc();loyUI();cinfo();
 }
 function custForm(c){
   const isNew=!c;c=c||{name:'',phone:'',area:'',source:'إنستغرام',notes:''};
