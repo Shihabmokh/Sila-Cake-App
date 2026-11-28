@@ -702,7 +702,7 @@ async function loyCard(c){
   x.fillStyle=G;x.fillRect(0,0,W,H);
   x.fillStyle=B;x.beginPath();x.moveTo(0,0);x.lineTo(W,0);x.lineTo(W,330);x.quadraticCurveTo(W/2,420,0,330);x.closePath();x.fill();
   try{x.drawImage(img,W/2-95,40,190,141)}catch{}
-  T('بطاقة الولاء',W/2,250,'800 64px Cairo',G);T('سيلا كيك · Sila Cake',W/2,300,'400 28px Cairo',G);
+  T('سيلا كيك',W/2,262,'800 64px Cairo',G);T('Sila Cake',W/2,306,'400 28px Cairo',G);
   x.fillStyle='#fff';x.beginPath();x.roundRect(60,430,W-120,700,40);x.fill();
   T(c.name||'',W/2,520,'800 54px Cairo',INK);
   const R_=74,rows=[[0,1,2,3],[4,5,6]].map(r=>r.filter(i=>i<l.every));
