@@ -65,6 +65,38 @@ class Bridge(private val activity: MainActivity) {
         }
     }
 
+    /** Shares a PNG straight to one app (Instagram / WhatsApp), falling back to the share sheet. */
+    @JavascriptInterface
+    fun shareImage(name: String, base64: String, pkg: String, text: String, jid: String): Boolean {
+        return try {
+            val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
+            val out = File(activity.cacheDir, "share").apply { mkdirs() }
+            out.listFiles()?.forEach { it.delete() }
+            val file = File(out, safe)
+            file.writeBytes(Base64.decode(base64, Base64.DEFAULT))
+            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
+            fun build(target: String?): Intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                if (target != null) setPackage(target)
+                if (target == "com.whatsapp" && jid.isNotBlank()) putExtra("jid", jid)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.runOnUiThread {
+                try {
+                    if (pkg.isBlank()) throw IllegalStateException()
+                    activity.startActivity(build(pkg))
+                } catch (_: Exception) {
+                    activity.startActivity(Intent.createChooser(build(null), safe))
+                }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun openUrl(url: String) {
         val uri = Uri.parse(url)

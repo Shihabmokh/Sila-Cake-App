@@ -682,12 +682,47 @@ function applyTheme(){let t='auto';try{t=localStorage.getItem('sila-theme')||'au
   const dark=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);try{N.raw&&N.raw.setTheme&&N.raw.setTheme(dark)}catch{}}
 
 /* ---------- loyalty ---------- */
-const LOY=()=>({on:!!S.settings?.loyalty?.on,every:Math.max(1,num(S.settings?.loyalty?.every)||10)});
+const LOY=()=>({on:!!S.settings?.loyalty?.on,every:Math.max(1,num(S.settings?.loyalty?.every)||7)});
 const pcsOf=i=>num(i.qty)*(i.unit==='plate'?12:1);
 function loyalty(cid,exceptId){const L=LOY();let pcs=0,used=0;S.orders.forEach(o=>{if(o.customerId!==cid||!live(o)||isPromo(o)||o.id===exceptId)return;(o.items||[]).forEach(i=>{if(i.free)used+=num(i.qty);else if(o.status==='done')pcs+=pcsOf(i)})});const earned=Math.floor(pcs/L.every);return {pcs,earned,used,avail:Math.max(earned-used,0),toNext:L.every-(pcs%L.every),every:L.every}}
 function loyBar(cid){const L=LOY();if(!L.on||!cid)return '';const l=loyalty(cid);const pct=Math.round((l.pcs%l.every)/l.every*100);
   return `<div class="card" style="margin-top:10px"><div class="row between wrap"><b>نقاط الولاء</b>${l.avail?`<span class="pill" style="background:#dff3e7;color:#1f7a4d">${l.avail} قطعة مجانية متاحة</span>`:''}</div><div style="height:10px;border-radius:5px;background:var(--van);margin:8px 0;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:#6D1A36"></i></div><div class="note">اشترى ${fmt(l.pcs)} قطعة مسلّمة · باقي ${fmt(l.toNext)} قطعة للمكافأة التالية · استخدم ${fmt(l.used)}</div></div>`}
 
+/* loyalty card image (1080x1350, fits Instagram and WhatsApp) */
+async function loyCard(c){
+  await document.fonts.load('800 60px Cairo');await document.fonts.load('700 30px Cairo');await document.fonts.load('400 26px Cairo');
+  const img=new Image();img.src=MARK;await img.decode().catch(()=>{});
+  const l=loyalty(c.id),W=1080,H=1350,B='#6D1A36',G='#F0E2CC',INK='#3a0f1f',MU='#7d5a64';
+  const done=l.avail>0&&l.pcs%l.every===0?l.every:l.pcs%l.every;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.direction='rtl';
+  const T=(t,px,py,f,col,al='center')=>{x.font=f;x.fillStyle=col;x.textAlign=al;x.fillText(t,px,py)};
+  x.fillStyle=G;x.fillRect(0,0,W,H);
+  x.fillStyle=B;x.beginPath();x.moveTo(0,0);x.lineTo(W,0);x.lineTo(W,330);x.quadraticCurveTo(W/2,420,0,330);x.closePath();x.fill();
+  try{x.drawImage(img,W/2-95,40,190,141)}catch{}
+  T('بطاقة الولاء',W/2,250,'800 64px Cairo',G);T('سيلا كيك · Sila Cake',W/2,300,'400 28px Cairo',G);
+  x.fillStyle='#fff';x.beginPath();x.roundRect(60,430,W-120,700,40);x.fill();
+  T(c.name||'',W/2,520,'800 54px Cairo',INK);
+  const R_=74,rows=[[0,1,2,3],[4,5,6]].map(r=>r.filter(i=>i<l.every));
+  const cells=[];if(l.every===7){rows.forEach((r,ri)=>r.forEach((i,k)=>{const n=r.length,gap=200;cells.push([W/2+((n-1)/2-k)*gap,640+ri*190,i])}))}
+  else{const per=Math.min(l.every,5),gap=180;for(let i=0;i<l.every;i++){const ri=Math.floor(i/per),k=i%per,n=Math.min(per,l.every-ri*per);cells.push([W/2+((n-1)/2-k)*gap,640+ri*170,i])}}
+  cells.forEach(([cx,cy,i])=>{x.beginPath();x.arc(cx,cy,R_,0,Math.PI*2);
+    if(i<done){x.fillStyle=B;x.fill();try{x.drawImage(img,cx-55,cy-41,110,82)}catch{}}
+    else{x.setLineDash([10,9]);x.lineWidth=5;x.strokeStyle=B;x.stroke();x.setLineDash([]);T(String(i+1),cx,cy+18,'700 46px Cairo','#c9a9b2')}});
+  const sy=cells.length?Math.max(...cells.map(z=>z[1]))+R_+80:900;
+  if(l.avail>0){x.fillStyle=B;x.beginPath();x.roundRect(120,sy-58,W-240,96,48);x.fill();T(l.avail>1?`مبروك! عندك ${l.avail} قطع مجانية`:'مبروك! قطعتك المجانية جاهزة',W/2,sy+8,'800 40px Cairo',G);
+    T('اختر أي صنف تحبه في طلبك الجاي',W/2,sy+90,'700 32px Cairo',INK)}
+  else{T(`باقي لك ${fmt(l.toNext)} ${l.toNext===1?'قطعة':l.toNext<=10?'قطع':'قطعة'} على قطعتك المجانية`,W/2,sy+8,'800 40px Cairo',B);T(`${fmt(done)} من ${fmt(l.every)} أختام`,W/2,sy+70,'400 30px Cairo',MU)}
+  T(`كل ${fmt(l.every)} قطع = قطعة مجانية من أي صنف · الصحن = 12 ختم`,W/2,1195,'700 30px Cairo',INK);
+  x.fillStyle=B;x.fillRect(0,H-100,W,100);T('بالعافية على قلبك',W-60,H-38,'700 34px Cairo',G,'right');x.direction='ltr';T('@sila.cake1',60,H-38,'700 34px Cairo',G,'left');x.direction='rtl';
+  return {cv,l}}
+async function shareLoy(c,app){
+  try{const {cv,l}=await loyCard(c);const b=await new Promise(r=>cv.toBlob(r,'image/png'));const u8=new Uint8Array(await b.arrayBuffer());
+    const msg=l.avail>0?`مبروك ${c.name}! عندك ${l.avail>1?l.avail+' قطع مجانية':'قطعة مجانية'} في سيلا كيك، اختر أي صنف تحبه في طلبك الجاي 🎂`:`أهلًا ${c.name} 🌸 هذه بطاقة ولائك في سيلا كيك: باقي لك ${l.toNext} على قطعتك المجانية.`;
+    const name=`بطاقة-ولاء-${(c.name||'').replace(/\s+/g,'-')}.png`;
+    if(N.ok&&typeof N.raw.shareImage==='function'){const pkg={ig:'com.instagram.android',wa:'com.whatsapp'}[app]||'';const p=waPhone(c.phone);
+      if(!N.raw.shareImage(name,b64(u8),pkg,app==='ig'?'':msg,app==='wa'&&p?p+'@s.whatsapp.net':''))toast('تعذّرت المشاركة');
+      else if(app==='ig'){try{N.raw.copy(msg)}catch{}toast('نسخت لك الرسالة، الصقها مع الصورة')}}
+    else await dl.save({filename:name,data:b})}catch(e){toast('تعذّر تجهيز البطاقة')}}
 /* ---------- settings, backup & restore ---------- */
 function settings(){
   const L=LOY();let last='';try{last=localStorage.getItem('sila-last-backup')||''}catch{}
@@ -807,7 +842,7 @@ function orderForm(o,promo){
 <label for="o-st">حالة الطلب</label><select class="f" id="o-st">${opts(Object.entries(ST),o.status)}</select>
 <label for="o-n">ملاحظات</label><textarea class="f" id="o-n" placeholder="مثلًا: كتابة على الكيك، عنوان التوصيل">${esc(o.notes)}</textarea>
 <div class="actions"><button class="btn" type="submit">حفظ الطلب</button><button class="btn ghost" type="button" id="cancelf">إلغاء</button></div>
-${isNew?'':`<div class="actions"><button class="btn ghost" type="button" id="wa">إرسال للعميل واتساب</button><button class="btn ghost" type="button" id="cp">نسخ نص الفاتورة</button></div><div class="actions"><button class="btn ghost" type="button" id="inv-pdf">فاتورة PDF</button><button class="btn ghost" type="button" id="inv-png">فاتورة صورة</button></div><div class="actions"><button class="btn danger" type="button" id="del">حذف الطلب</button></div>`}
+${isNew?'':`<div class="actions"><button class="btn ghost" type="button" id="wa">إرسال للعميل واتساب</button><button class="btn ghost" type="button" id="cp">نسخ نص الفاتورة</button></div><div class="actions"><button class="btn ghost" type="button" id="inv-pdf">فاتورة PDF</button><button class="btn ghost" type="button" id="inv-png">فاتورة صورة</button></div>${LOY().on&&o.customerId&&!isPromo(o)?`<label>بطاقة ولاء العميل</label><div class="actions" style="margin-top:4px"><button class="btn ghost" type="button" data-loy="ig">إنستغرام</button><button class="btn ghost" type="button" data-loy="wa">واتساب</button><button class="btn ghost" type="button" data-loy="">مشاركة…</button></div>`:''}<div class="actions"><button class="btn danger" type="button" id="del">حذف الطلب</button></div>`}
 </form>`);
   let pay=o.pay||'cash';
   const readLines=()=>[...document.querySelectorAll('#lines .line')].map(r=>{const id=r.querySelector('.l-p').value;const p=prod(id);const fr=r.dataset.free==='1';const it={productId:id,name:p?.name||'',unit:fr?'piece':r.querySelector('.l-u').value,qty:num(r.querySelector('.l-q').value),price:fr?0:num(r.querySelector('.l-r').value)};if(fr)it.free=true;return it});
@@ -840,6 +875,7 @@ ${isNew?'':`<div class="actions"><button class="btn ghost" type="button" id="wa"
     $('#del').onclick=()=>confirmDel('هذا الطلب',async()=>{const ok=await remove('orders',o.id);if(ok&&o.stockOut)await syncStock(o.stockOut,{});return ok});
     $('#inv-pdf').onclick=()=>saveInvoice({...collect(),id:o.id,createdAt:o.createdAt},'pdf');
     $('#inv-png').onclick=()=>saveInvoice({...collect(),id:o.id,createdAt:o.createdAt},'png');
+    $('#modal').querySelectorAll('[data-loy]').forEach(b=>b.onclick=()=>{const c=cust(o.customerId);if(c)shareLoy(c,b.dataset.loy)});
   }
   $('#of').onsubmit=async e=>{e.preventDefault();const x=collect();
     if(x.customerId==='__new'){const n=$('#nc-n').value.trim();if(!n){toast('اكتب اسم العميل');return}const ref=await save('customers',null,{name:n,phone:$('#nc-p').value.trim(),area:'',source:'إنستغرام',notes:'',createdAt:Date.now()});if(!ref)return;x.customerId=ref}
@@ -858,16 +894,19 @@ function custForm(c){
 <label for="c-n">الاسم</label><input class="f" id="c-n" required value="${esc(c.name)}">
 <div class="two"><div><label for="c-p">الجوال</label><input class="f" id="c-p" inputmode="tel" value="${esc(c.phone)}" placeholder="7XXXXXXXX"></div><div><label for="c-a">المنطقة</label><input class="f" id="c-a" value="${esc(c.area)}"></div></div>
 <div class="two"><div><label for="c-s">كيف عرفنا</label><select class="f" id="c-s">${opts(SRC.map(x=>[x,x]),c.source)}</select></div><div><label for="c-t">نوع العميل</label><select class="f" id="c-t">${opts([['retail','فردي'],['wholesale','جملة (محل/سوبرماركت)']],c.type||'retail')}</select></div></div>
+<label for="c-ig">حساب إنستغرام (اختياري)</label><input class="f" id="c-ig" dir="ltr" value="${esc(c.ig||'')}" placeholder="username">
 <label for="c-no">ملاحظات</label><textarea class="f" id="c-no">${esc(c.notes)}</textarea>
 ${isNew?'':loyBar(c.id)}
+${!isNew&&LOY().on?`<label>بطاقة الولاء</label><div class="actions" style="margin-top:4px"><button class="btn ghost" type="button" data-loy="ig">إنستغرام</button><button class="btn ghost" type="button" data-loy="wa">واتساب</button><button class="btn ghost" type="button" data-loy="">مشاركة…</button></div>`:''}
 <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="cancelf">إغلاق</button></div>
-${isNew?'':`<div class="actions">${waPhone(c.phone)?`<a class="btn ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/${esc(waPhone(c.phone))}" data-ext="1">مراسلة واتساب</a>`:''}<button class="btn ghost" type="button" id="neworder">طلب جديد لهذا العميل</button></div>
+${isNew?'':`<div class="actions">${waPhone(c.phone)?`<a class="btn ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/${esc(waPhone(c.phone))}" data-ext="1">مراسلة واتساب</a>`:''}${c.ig?`<a class="btn ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://ig.me/m/${esc(String(c.ig).replace(/^@/,'').trim())}" data-ext="1">مراسلة إنستغرام</a>`:''}<button class="btn ghost" type="button" id="neworder">طلب جديد لهذا العميل</button></div>
 ${custStats(c).r&&waPhone(c.phone)?'<div class="actions"><button class="btn ghost" type="button" id="debt" style="color:var(--bad)">تذكير بالمبلغ المتبقي على واتساب</button></div>':''}
 <h3>طلباته (${os.length})</h3>${os.length?`<div class="list">${os.map(orderCard).join('')}</div>`:'<div class="empty">لا طلبات بعد</div>'}
 <div class="actions"><button class="btn danger" type="button" id="del">حذف العميل</button></div>`}</form>`);
   $('#cancelf').onclick=close;
-  $('#cf').onsubmit=async e=>{e.preventDefault();const d={name:$('#c-n').value.trim(),phone:$('#c-p').value.trim(),area:$('#c-a').value.trim(),source:$('#c-s').value,type:$('#c-t').value,notes:$('#c-no').value.trim(),createdAt:c.createdAt||Date.now()};if(!d.name){toast('اكتب الاسم');return}if(await save('customers',isNew?null:c.id,d)){close();toast('تم الحفظ')}};
+  $('#cf').onsubmit=async e=>{e.preventDefault();const d={name:$('#c-n').value.trim(),phone:$('#c-p').value.trim(),area:$('#c-a').value.trim(),source:$('#c-s').value,type:$('#c-t').value,ig:$('#c-ig').value.trim().replace(/^@/,''),notes:$('#c-no').value.trim(),createdAt:c.createdAt||Date.now()};if(!d.name){toast('اكتب الاسم');return}if(await save('customers',isNew?null:c.id,d)){close();toast('تم الحفظ')}};
   if(!isNew){$('#del').onclick=()=>confirmDel('هذا العميل (تبقى طلباته محفوظة)',()=>remove('customers',c.id));
+    $('#modal').querySelectorAll('[data-loy]').forEach(b=>b.onclick=()=>shareLoy(c,b.dataset.loy));
     $('#neworder').onclick=()=>{orderForm();$('#o-c').value=c.id;$('#o-c').dispatchEvent(new Event('change'))};
     if($('#debt'))$('#debt').onclick=()=>{const un=S.orders.filter(o=>o.customerId===c.id&&rem(o)>0).sort((a,b)=>(a.date||'').localeCompare(b.date||''));const t=un.reduce((a,o)=>a+rem(o),0);
       openExt('https://wa.me/'+waPhone(c.phone)+'?text='+encodeURIComponent(`مرحبًا ${c.name} 🌸\nنذكّرك بلطف بالمبلغ المتبقي لدى سيلا كيك:\n`+un.map(o=>`• طلب ${orderNo(o)} (${o.date}): ${fmt(rem(o))} ${CUR}`).join('\n')+`\nالإجمالي: ${fmt(t)} ${CUR}\nشكرًا لك، بالعافية على قلبك ❤️`))};
