@@ -82,7 +82,7 @@ textarea.f{min-height:70px}
 .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}.actions .btn{flex:1}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom,0px));background:#3a0f1f;color:#F0E2CC;padding:10px 18px;border-radius:12px;z-index:30;font-weight:600;max-width:90vw}
 @media(max-width:480px){.line{grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 10px 10px}.line>div:first-child{grid-column:1/-1}.line .x{grid-column:1/-1;width:100%;height:40px}}
-.line.rl{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) 40px!important;background:none!important;border:0!important;padding:0!important}.line.rl>div:first-child{grid-column:auto!important}.line.rl .x{grid-column:auto!important;width:40px!important;height:46px!important}
+.line.rl.opk-l{grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr) 40px!important}.line.rl{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) 40px!important;background:none!important;border:0!important;padding:0!important}.line.rl>div:first-child{grid-column:auto!important}.line.rl .x{grid-column:auto!important;width:40px!important;height:46px!important}
 #lock{position:fixed;inset:0;z-index:50;background:#6D1A36;color:#F0E2CC;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px}
 #lock input{width:220px;text-align:center;font-size:30px;letter-spacing:12px;min-height:58px;border-radius:16px;border:0;background:#F0E2CC;color:#3a0f1f}
 #lock .btn{background:#F0E2CC;color:#6D1A36;min-width:220px}
@@ -144,7 +144,7 @@ const fee=o=>!isPromo(o)&&dmode(o)==='customer'?num(o.delivery):0;
 const ourDel=o=>dmode(o)==='point'?num(o.pointCost):isPromo(o)&&dmode(o)==='customer'?num(o.delivery):0;
 const itemsVal=o=>(o.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.price),0);
 const goods=o=>isPromo(o)?0:itemsVal(o)-num(o.discount);
-const promoCost=o=>{let c=0,miss=0;(o.items||[]).forEach(i=>{const k=pieceCost(prod(i.productId));if(k===null)miss++;else c+=k*pcsOf(i)});c+=packCost();return {c,miss}};
+const promoCost=o=>{let c=0,miss=0;(o.items||[]).forEach(i=>{const k=pieceCost(prod(i.productId));if(k===null)miss++;else c+=k*pcsOf(i)});c+=packCost(o);return {c,miss}};
 const total=o=>goods(o)+fee(o);
 const partners=()=>(S.settings?.partners?.length?S.settings.partners:DEF_PARTNERS);
 const pname=id=>partners().find(p=>p.id===id)?.name||'';
@@ -157,8 +157,10 @@ const cust=id=>S.customers.find(c=>c.id===id);
 const prod=id=>S.products.find(p=>p.id===id);
 const mat=id=>S.materials.find(m=>m.id===id);
 const low=m=>num(m.min)>0&&num(m.qty)<=num(m.min);
-const orderPack=()=>{const p=S.settings?.orderPack;if(Array.isArray(p))return p.filter(x=>x&&x.materialId);return mat('m_bag')?[{materialId:'m_bag',qty:1}]:[]};
-const packCost=()=>orderPack().reduce((a,x)=>a+num(x.qty)*num(mat(x.materialId)?.cost),0);
+const orderPack=()=>{const p=S.settings?.orderPack;if(Array.isArray(p))return p.filter(x=>x&&x.materialId);return mat('m_bag')?[{materialId:'m_bag',qty:1,per:3}]:[]};
+const orderPcs=o=>(o.items||[]).reduce((a,i)=>a+num(i.qty)*(i.unit==='plate'?12:1),0);
+const packUse=o=>{const pc=orderPcs(o);if(!pc)return [];return orderPack().map(x=>({materialId:x.materialId,qty:num(x.qty)*(num(x.per)>0?Math.ceil(pc/num(x.per)):1)}))};
+const packCost=o=>packUse(o).reduce((a,x)=>a+x.qty*num(mat(x.materialId)?.cost),0);
 const pieceCost=p=>{const r=p&&p.recipe;if(!r||!num(r.yield))return null;return (r.items||[]).reduce((a,i)=>a+num(i.qty)*num(mat(i.materialId)?.cost),0)/num(r.yield)};
 const fq=n=>{n=num(n);return Math.abs(n-Math.round(n))<1e-9?fmt(n):n.toLocaleString('en-US',{maximumFractionDigits:2})};
 const orderNo=o=>{if(!o)return '';if(num(o.no))return num(o.no);const sorted=[...S.orders].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));return sorted.findIndex(z=>z.id===o.id)+1};
@@ -170,7 +172,7 @@ const fmtDue=v=>{if(!v)return '';const [d,t]=v.split('T');let s=d===today()?'ا�
 function home(){
   const m=S.month, mo=S.orders.filter(o=>live(o)&&!isPromo(o)&&(o.date||'').startsWith(m));
   const sales=mo.reduce((a,o)=>a+goods(o),0), coll=mo.reduce((a,o)=>a+Math.min(num(o.paid),goods(o)),0);
-  let cogs=packCost()*mo.length,miss=0;mo.forEach(o=>(o.items||[]).forEach(i=>{const c=pieceCost(prod(i.productId));if(c===null)miss++;else cogs+=c*pcsOf(i)}));
+  let cogs=mo.reduce((a,o)=>a+packCost(o),0),miss=0;mo.forEach(o=>(o.items||[]).forEach(i=>{const c=pieceCost(prod(i.productId));if(c===null)miss++;else cogs+=c*pcsOf(i)}));
   const lastBk=S.settings?.lastBackup||'';const bkOld=S.orders.length>0&&(!lastBk||(Date.now()-new Date(lastBk).getTime())>7*864e5);
   const exp=S.expenses.filter(e=>(e.date||'').startsWith(m)).reduce((a,e)=>a+num(e.amount),0);
   const debt=S.orders.reduce((a,o)=>a+rem(o),0),heldPt=heldAtPoints();
@@ -293,7 +295,7 @@ ${isNew?'':'<div class="actions"><button class="btn danger" type="button" id="de
   $('#mf').onsubmit=async e=>{e.preventDefault();const d={name:$('#m-n').value.trim(),unit:$('#m-u').value,qty:num($('#m-q').value),cost:num($('#m-c').value),min:num($('#m-min').value)};if(!d.name){toast('اكتب اسم المادة');return}if(await save('materials',isNew?null:m.id,d)){close();toast('تم الحفظ')}};
 }
 /* stock sync for orders: deduct recipe materials when delivered */
-function need(o){const n={};if(o.status!=='done')return n;(o.items||[]).forEach(i=>{const p=prod(i.productId),r=p&&p.recipe;if(!r||!num(r.yield))return;const pcs=num(i.qty)*(i.unit==='plate'?12:1);(r.items||[]).forEach(x=>{if(!x.materialId)return;n[x.materialId]=(n[x.materialId]||0)+num(x.qty)*pcs/num(r.yield)})});orderPack().forEach(x=>{n[x.materialId]=(n[x.materialId]||0)+num(x.qty)});Object.keys(n).forEach(k=>n[k]=Math.round(n[k]*1000)/1000);return n}
+function need(o){const n={};if(o.status!=='done')return n;(o.items||[]).forEach(i=>{const p=prod(i.productId),r=p&&p.recipe;if(!r||!num(r.yield))return;const pcs=num(i.qty)*(i.unit==='plate'?12:1);(r.items||[]).forEach(x=>{if(!x.materialId)return;n[x.materialId]=(n[x.materialId]||0)+num(x.qty)*pcs/num(r.yield)})});packUse(o).forEach(x=>{n[x.materialId]=(n[x.materialId]||0)+x.qty});Object.keys(n).forEach(k=>n[k]=Math.round(n[k]*1000)/1000);return n}
 async function syncStock(prev,next){
   const d={};for(const [k,v] of Object.entries(next))d[k]=(d[k]||0)+v;for(const [k,v] of Object.entries(prev||{}))d[k]=(d[k]||0)-v;
   for(const [k,v] of Object.entries(d)){if(Math.abs(v)<1e-9)continue;const m=mat(k);if(!m)continue;try{await db.collection('materials').doc(k).update({qty:Math.round((num(m.qty)-v)*1000)/1000})}catch(e){toast('تعذّر تحديث المخزون')}}
@@ -463,7 +465,7 @@ function reportBody(f,t,det){
   const os=allP.filter(o=>!isPromo(o)).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||num(a.no)-num(b.no));
   const ex=S.expenses.filter(e=>inR(e.date,f,t)),cap=S.capital.filter(x=>inR(x.date,f,t)),ws=S.waste.filter(w=>inR(w.date,f,t)),pps=S.pointpay.filter(x=>inR(x.date,f,t));
   const sales=os.reduce((a,o)=>a+goods(o),0),exp=ex.reduce((a,e)=>a+num(e.amount),0);
-  let cogs=packCost()*os.length,miss=0;os.forEach(o=>(o.items||[]).forEach(i=>{const c=pieceCost(prod(i.productId));if(c===null)miss++;else cogs+=c*pcsOf(i)}));
+  let cogs=os.reduce((a,o)=>a+packCost(o),0),miss=0;os.forEach(o=>(o.items||[]).forEach(i=>{const c=pieceCost(prod(i.productId));if(c===null)miss++;else cogs+=c*pcsOf(i)}));
   const paidOf=o=>Math.min(num(o.paid),total(o));
   const coll=os.reduce((a,o)=>a+paidOf(o),0),remP=os.reduce((a,o)=>a+rem(o),0);
   const byPay={};os.forEach(o=>{const v=paidOf(o);if(!v)return;const k=o.pay||'cash';byPay[k]=(byPay[k]||0)+v});
@@ -625,7 +627,7 @@ function settings(){
 <div class="card" style="margin-top:12px"><h3 style="margin-top:0">نقاط الاستلام</h3><p class="note" style="margin-top:0">النقاط التي يستلم منها العملاء طلباتهم، مع أجرة كل طلب عليكم.</p>
 <div id="pts">${PT.map(p=>`<div class="line rl" data-ptid="${esc(p.id)}"><div><label>النقطة</label><input class="f pt-n" value="${esc(p.name)}"></div><div><label>الأجرة</label><input class="f pt-c" type="number" inputmode="numeric" min="0" value="${esc(p.cost)}"></div><button type="button" class="x pt-x" aria-label="حذف النقطة">×</button></div>`).join('')}</div>
 <button class="btn ghost wide" id="pt-add" type="button">＋ إضافة نقطة</button><button class="btn wide" id="pt-save" style="margin-top:8px">حفظ النقاط</button></div>
-<div class="card" style="margin-top:12px"><h3 style="margin-top:0">تغليف لكل طلب</h3><p class="note" style="margin-top:0">ما يُستخدم مرة واحدة لكل طلب مهما كان عدد القطع (مثل الكيس). يُخصم من المخزون عند التسليم ويدخل في حساب الربح. أما العلبة وحبل الزينة لكل قطعة فضعها في وصفة المنتج.</p>
+<div class="card" style="margin-top:12px"><h3 style="margin-top:0">تغليف لكل طلب</h3><p class="note" style="margin-top:0">ما يُستخدم لكل طلب مثل الكيس. «يكفي»: مثلًا 3 يعني كيس لكل 3 قطع (4 قطع = كيسين)، و0 يعني مرة واحدة لكل طلب. يُخصم من المخزون عند التسليم ويدخل في حساب الربح. أما العلبة وحبل الزينة لكل قطعة فضعها في وصفة المنتج.</p>
 <div id="opk">${orderPack().map(x=>packLine(x)).join('')}</div>
 <button class="btn ghost wide" id="opk-add" type="button">＋ إضافة</button><button class="btn wide" id="opk-save" style="margin-top:8px">حفظ التغليف</button></div>
 <div class="card" style="margin-top:12px"><h3 style="margin-top:0">قفل التطبيق</h3><p class="note" style="margin-top:0">${lk.hash?'القفل مفعّل. يُطلب الرمز عند فتح التطبيق وبعد دقيقة من الخروج منه.':'احمِ بيانات العملاء والأرباح برمز سري.'}</p>
@@ -668,7 +670,7 @@ function restoreUI(b){
     for(const [c,{id,...d}] of all){try{await db.collection(c).doc(id).set(d)}catch(e){bad++;if(e?.code==='invalid_argument'&&!k){$('#rs-p').textContent='ليس لديك صلاحية التعديل';return}}k++;if(k%10===0||k===all.length)$('#rs-p').textContent=`تمت استعادة ${k} من ${all.length}`;if(k%20===0)await new Promise(r=>setTimeout(r,400))}
     toast(bad?`تمت الاستعادة مع ${bad} سجل تعذّر حفظه`:'تمت الاستعادة');box.innerHTML='';$('#rs').value=''};
 }
-function packLine(x){const ms=[...S.materials].sort((a,b)=>(a.name||'').localeCompare(b.name||'','ar'));return `<div class="line rl opk-l"><div><label>المادة</label><select class="f opk-m">${ms.map(m=>`<option value="${esc(m.id)}" ${m.id===x.materialId?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div><label>العدد</label><input class="f opk-q" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.qty)}"></div><button type="button" class="x opk-x" aria-label="حذف">×</button></div>`}
+function packLine(x){const ms=[...S.materials].sort((a,b)=>(a.name||'').localeCompare(b.name||'','ar'));return `<div class="line rl opk-l"><div><label>المادة</label><select class="f opk-m">${ms.map(m=>`<option value="${esc(m.id)}" ${m.id===x.materialId?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div><label>العدد</label><input class="f opk-q" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.qty)}"></div><div><label>يكفي (قطع)</label><input class="f opk-p" type="number" inputmode="numeric" min="0" value="${esc(x.per||0)}"></div><button type="button" class="x opk-x" aria-label="حذف">×</button></div>`}
 function bindSettings(){
   if(!$('#lo-save'))return;
   const setS=async d=>{try{await db.doc('settings/main').set({...(S.settings||{}),...d});toast('تم الحفظ');setTimeout(()=>render(true),60)}catch(e){toast(errMsg(e))}};
@@ -682,9 +684,9 @@ function bindSettings(){
   if($('#pin-off'))$('#pin-off').onclick=()=>setS({lock:null});
   if($('#pin-bio')&&S.settings?.lock?.hash)$('#pin-bio').onchange=e=>setS({lock:{...S.settings.lock,bio:e.target.checked}});
   $('#lo-save').onclick=async()=>{const d={...(S.settings||{}),loyalty:{on:$('#lo-on').checked,every:Math.max(1,num($('#lo-ev').value)||10)}};try{await db.doc('settings/main').set(d);toast('تم حفظ الإعدادات')}catch(e){toast(errMsg(e))}};
-  $('#opk-add').onclick=()=>{if(!S.materials.length){toast('أضف المادة أولًا من المخزون');return}$('#opk').insertAdjacentHTML('beforeend',packLine({materialId:'',qty:1}))};
+  $('#opk-add').onclick=()=>{if(!S.materials.length){toast('أضف المادة أولًا من المخزون');return}$('#opk').insertAdjacentHTML('beforeend',packLine({materialId:'',qty:1,per:0}))};
   $('#opk').onclick=e=>{if(e.target.closest('.opk-x'))e.target.closest('.line').remove()};
-  $('#opk-save').onclick=()=>setS({orderPack:[...document.querySelectorAll('#opk .opk-l')].map(r=>({materialId:r.querySelector('.opk-m').value,qty:num(r.querySelector('.opk-q').value)})).filter(x=>x.materialId&&x.qty>0)});
+  $('#opk-save').onclick=()=>setS({orderPack:[...document.querySelectorAll('#opk .opk-l')].map(r=>({materialId:r.querySelector('.opk-m').value,qty:num(r.querySelector('.opk-q').value),per:num(r.querySelector('.opk-p').value)})).filter(x=>x.materialId&&x.qty>0)});
   $('#bk').onclick=backup;
   $('#ntest').onclick=()=>{if(N.ok){N.raw.testNotification();toast('سيصلك إشعار تجريبي بعد 10 ثوانٍ')}else toast('الإشعارات تعمل داخل تطبيق الجوال فقط')};
   $('#rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>20e6){restoreUI('الملف كبير جدًا');return}restoreUI(parseBackup(await f.text()))};
